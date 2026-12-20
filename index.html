@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Billing & Inventory Webapp</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- html2pdf.js for Auto PDF Download -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+    /* A4 Portrait Print Styling */
+    @page {
+      size: A4 portrait;
+      margin: 10mm;
+    }
+    @media print {
+      body {
+        background: white !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      #invoice-print-area {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        box-shadow: none !important;
+        border: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+    }
+    /* A4 Preview Box */
+    .a4-sheet {
+      width: 100%;
+      max-width: 210mm;
+      min-height: 250mm;
+      margin: 0 auto;
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans">
+
+  <!-- Top Navigation (Hidden in Print) -->
+  <header class="no-print bg-indigo-700 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <span class="text-2xl font-bold tracking-tight">🧾 BillEase</span>
+        <span class="text-xs bg-indigo-500 px-2 py-0.5 rounded-full">A4 Billing</span>
+      </div>
+      <nav class="flex flex-wrap gap-2">
+        <button onclick="switchTab('billing')" id="tab-billing" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium bg-white text-indigo-700 shadow">
+          ➕ Generate Bill
+        </button>
+        <button onclick="switchTab('inventory')" id="tab-inventory" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white">
+          📦 Inventory
+        </button>
+        <button onclick="switchTab('history')" id="tab-history" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white">
+          📅 View Bills
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+
+    <!-- ==================== TAB 1: BILL GENERATION ==================== -->
+    <section id="section-billing" class="no-print space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Left: Bill Form -->
+        <div class="lg:col-span-2 bg-white rounded-xl shadow p-5 space-y-5">
+          <h2 class="text-lg font-semibold border-b pb-2">Create New Bill</h2>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Customer Name</label>
+              <input id="cust-name" type="text" placeholder="e.g. Rahul Sharma" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Phone Number</label>
+              <input id="cust-phone" type="text" placeholder="e.g. 9876543210" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Bill Date</label>
+              <input id="bill-date" type="date" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none" />
+            </div>
+          </div>
+
+          <!-- Add Item to Cart -->
+          <div class="bg-slate-50 p-4 rounded-lg border space-y-3">
+            <h3 class="text-sm font-semibold text-slate-700">Add Item from Inventory</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div class="sm:col-span-5">
+                <label class="block text-xs text-slate-600 mb-1">Select Product</label>
+                <select id="select-item" onchange="onSelectItem()" class="w-full border rounded-lg px-3 py-2 text-sm bg-white">
+                  <option value="">-- Choose Item --</option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs text-slate-600 mb-1">Price (₹)</label>
+                <input id="cart-price" type="number" min="0" step="0.01" class="w-full border rounded-lg px-3 py-2 text-sm bg-white" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs text-slate-600 mb-1">Qty</label>
+                <input id="cart-qty" type="number" min="1" value="1" class="w-full border rounded-lg px-3 py-2 text-sm bg-white" />
+              </div>
+              <div class="sm:col-span-3">
+                <button onclick="addToCart()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm py-2 rounded-lg transition">
+                  + Add Item
+                </button>
+              </div>
+            </div>
+            <p id="stock-hint" class="text-xs text-slate-500"></p>
+          </div>
+
+          <!-- Cart Table -->
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm border-collapse">
+              <thead>
+                <tr class="bg-slate-100 text-slate-600 text-left">
+                  <th class="p-2 border">#</th>
+                  <th class="p-2 border">Item</th>
+                  <th class="p-2 border text-right">Rate (₹)</th>
+                  <th class="p-2 border text-center">Qty</th>
+                  <th class="p-2 border text-right">Amount (₹)</th>
+                  <th class="p-2 border text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody id="cart-tbody">
+                <tr>
+                  <td colspan="6" class="text-center text-slate-400 py-4">No items added yet.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Right: Summary & Actions -->
+        <div class="bg-white rounded-xl shadow p-5 flex flex-col justify-between space-y-4">
+          <div class="space-y-4">
+            <h2 class="text-lg font-semibold border-b pb-2">Bill Summary</h2>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">GST / Tax (%)</label>
+                <input id="bill-tax" type="number" min="0" value="18" oninput="renderCart()" class="w-full border rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Discount (₹)</label>
+                <input id="bill-discount" type="number" min="0" value="0" oninput="renderCart()" class="w-full border rounded-lg px-3 py-2 text-sm" />
+              </div>
+            </div>
+
+            <div class="space-y-2 text-sm border-t pt-3">
+              <div class="flex justify-between">
+                <span class="text-slate-600">Subtotal:</span>
+                <span id="sum-subtotal" class="font-medium">₹0.00</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-600">Discount:</span>
+                <span id="sum-discount" class="font-medium text-emerald-600">-₹0.00</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-600">Tax (<span id="sum-tax-rate">18</span>%):</span>
+                <span id="sum-tax" class="font-medium">₹0.00</span>
+              </div>
+              <div class="flex justify-between text-base font-bold border-t pt-2 text-indigo-700">
+                <span>Grand Total:</span>
+                <span id="sum-total">₹0.00</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-2">
+            <button onclick="generateBill('pdf')" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 rounded-lg text-sm shadow">
+              💾 Save & Download PDF (A4)
+            </button>
+            <button onclick="generateBill('print')" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-lg text-sm shadow">
+              🖨️ Save & Print Bill (A4)
+            </button>
+            <button onclick="clearCart()" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-700 font-medium py-2 rounded-lg text-sm">
+              Clear Current Bill
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: INVENTORY ==================== -->
+    <section id="section-inventory" class="no-print hidden space-y-6">
+      <div class="bg-white rounded-xl shadow p-5 space-y-4">
+        <h2 class="text-lg font-semibold border-b pb-2">Add / Update Inventory Item</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <input type="hidden" id="inv-edit-id" />
+          <div class="sm:col-span-4">
+            <label class="block text-xs font-medium text-slate-600 mb-1">Item Name</label>
+            <input id="inv-name" type="text" placeholder="e.g. Wireless Mouse" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-slate-600 mb-1">SKU / Code</label>
+            <input id="inv-sku" type="text" placeholder="e.g. WM-01" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-slate-600 mb-1">Price (₹)</label>
+            <input id="inv-price" type="number" min="0" step="0.01" placeholder="500" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-slate-600 mb-1">Stock Qty</label>
+            <input id="inv-stock" type="number" min="0" placeholder="20" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div class="sm:col-span-2">
+            <button onclick="saveInventoryItem()" id="inv-save-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-lg text-sm">
+              + Save Item
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow p-5">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-3">
+          <h2 class="text-lg font-semibold">Inventory List</h2>
+          <input id="inv-search" type="text" oninput="renderInventory()" placeholder="Search item name or SKU..." class="border rounded-lg px-3 py-1.5 text-sm w-64" />
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 text-left">
+                <th class="p-2 border">SKU</th>
+                <th class="p-2 border">Item Name</th>
+                <th class="p-2 border text-right">Price (₹)</th>
+                <th class="p-2 border text-center">Stock</th>
+                <th class="p-2 border text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="inv-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: VIEW BILLS WITH DATE FILTER ==================== -->
+    <section id="section-history" class="no-print hidden space-y-6">
+      <div class="bg-white rounded-xl shadow p-5 space-y-4">
+        <h2 class="text-lg font-semibold border-b pb-2">Filter Bills by Custom Date</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-3">
+            <label class="block text-xs font-medium text-slate-600 mb-1">From Date</label>
+            <input id="filter-from" type="date" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-xs font-medium text-slate-600 mb-1">To Date</label>
+            <input id="filter-to" type="date" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-xs font-medium text-slate-600 mb-1">Search Customer / Bill #</label>
+            <input id="filter-search" type="text" placeholder="Name or INV-..." class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div class="sm:col-span-3 flex gap-2">
+            <button onclick="renderBillsHistory()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-lg text-sm">
+              Apply Filter
+            </button>
+            <button onclick="resetDateFilter()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-2 rounded-lg text-sm">
+              Reset
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow p-5">
+        <div class="flex justify-between items-center mb-3">
+          <h2 class="text-lg font-semibold">Saved Bills</h2>
+          <span id="history-summary" class="text-sm font-semibold text-indigo-700"></span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 text-left">
+                <th class="p-2 border">Bill No</th>
+                <th class="p-2 border">Date</th>
+                <th class="p-2 border">Customer</th>
+                <th class="p-2 border text-center">Items</th>
+                <th class="p-2 border text-right">Total (₹)</th>
+                <th class="p-2 border text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== INVOICE A4 PREVIEW / PRINT MODAL ==================== -->
+    <div id="invoice-modal" class="hidden fixed inset-0 bg-black/50 z-50 overflow-y-auto p-4 no-print-bg">
+      <div class="max-w-[220mm] mx-auto">
+        <!-- Modal Controls -->
+        <div class="no-print flex justify-between items-center bg-slate-800 text-white px-4 py-3 rounded-t-xl">
+          <span class="font-medium text-sm">A4 Portrait Invoice Preview</span>
+          <div class="flex gap-2">
+            <button onclick="downloadActivePDF()" class="bg-indigo-500 hover:bg-indigo-600 px-3 py-1.5 rounded text-xs font-semibold">
+              ⬇️ Download PDF
+            </button>
+            <button onclick="window.print()" class="bg-emerald-500 hover:bg-emerald-600 px-3 py-1.5 rounded text-xs font-semibold">
+              🖨️ Print A4
+            </button>
+            <button onclick="closeInvoiceModal()" class="bg-rose-500 hover:bg-rose-600 px-3 py-1.5 rounded text-xs font-semibold">
+              ✕ Close
+            </button>
+          </div>
+        </div>
+
+        <!-- Actual Printable A4 Invoice -->
+        <div id="invoice-print-area" class="a4-sheet p-8 shadow-2xl border border-slate-200 text-slate-800">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // ==================== STATE & STORAGE ====================
+    const STORE_NAME = "My Business / Shop Name"; // Apni shop ka naam yahan badlein
+    const STORE_ADDRESS = "Main Road, City, Maharashtra - 421501";
+    const STORE_PHONE = "+91 98765 43210";
+
+    let inventory = JSON.parse(localStorage.getItem("be_inventory")) || [
+      { id: "1", sku: "SKU-101", name: "Sample Product A", price: 500, stock: 25 },
+      { id: "2", sku: "SKU-102", name: "Sample Product B", price: 1200, stock: 10 },
+    ];
+    let bills = JSON.parse(localStorage.getItem("be_bills")) || [];
+    let cart = [];
+    let activeBill = null;
+
+    function saveData() {
+      localStorage.setItem("be_inventory", JSON.stringify(inventory));
+      localStorage.setItem("be_bills", JSON.stringify(bills));
+    }
+
+    function todayISO() {
+      return new Date().toISOString().split("T")[0];
+    }
+
+    // Init
+    window.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("bill-date").value = todayISO();
+      renderInventory();
+      populateItemSelect();
+      renderBillsHistory();
+    });
+
+    // ==================== NAVIGATION ====================
+    function switchTab(tab) {
+      ["billing", "inventory", "history"].forEach((t) => {
+        document.getElementById(`section-${t}`).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById(`tab-${t}`);
+        if (t === tab) {
+          btn.className = "nav-btn px-4 py-2 rounded-lg text-sm font-medium bg-white text-indigo-700 shadow";
+        } else {
+          btn.className = "nav-btn px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white";
+        }
+      });
+      if (tab === "billing") populateItemSelect();
+      if (tab === "inventory") renderInventory();
+      if (tab === "history") renderBillsHistory();
+    }
+
+    // ==================== INVENTORY CRUD ====================
+    function saveInventoryItem() {
+      const editId = document.getElementById("inv-edit-id").value;
+      const name = document.getElementById("inv-name").value.trim();
+      const sku = document.getElementById("inv-sku").value.trim() || "SKU-" + Math.floor(100 + Math.random() * 900);
+      const price = parseFloat(document.getElementById("inv-price").value);
+      const stock = parseInt(document.getElementById("inv-stock").value);
+
+      if (!name || isNaN(price) || isNaN(stock)) {
+        alert("Please fill Item Name, Price, and Stock Qty properly.");
+        return;
+      }
+
+      if (editId) {
+        const idx = inventory.findIndex((i) => i.id === editId);
+        if (idx > -1) inventory[idx] = { id: editId, sku, name, price, stock };
+      } else {
+        inventory.push({ id: Date.now().toString(), sku, name, price, stock });
+      }
+
+      saveData();
+      resetInvForm();
+      renderInventory();
+      populateItemSelect();
+    }
+
+    function editInventoryItem(id) {
+      const item = inventory.find((i) => i.id === id);
+      if (!item) return;
+      document.getElementById("inv-edit-id").value = item.id;
+      document.getElementById("inv-name").value = item.name;
+      document.getElementById("inv-sku").value = item.sku;
+      document.getElementById("inv-price").value = item.price;
+      document.getElementById("inv-stock").value = item.stock;
+      document.getElementById("inv-save-btn").textContent = "Update Item";
+    }
+
+    function deleteInventoryItem(id) {
+      if (!confirm("Delete this item from inventory?")) return;
+      inventory = inventory.filter((i) => i.id !== id);
+      saveData();
+      renderInventory();
+      populateItemSelect();
+    }
+
+    function resetInvForm() {
+      document.getElementById("inv-edit-id").value = "";
+      document.getElementById("inv-name").value = "";
+      document.getElementById("inv-sku").value = "";
+      document.getElementById("inv-price").value = "";
+      document.getElementById("inv-stock").value = "";
+      document.getElementById("inv-save-btn").textContent = "+ Save Item";
+    }
+
+    function renderInventory() {
+      const q = (document.getElementById("inv-search").value || "").toLowerCase();
+      const tbody = document.getElementById("inv-tbody");
+      const filtered = inventory.filter(
+        (i) => i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q)
+      );
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center text-slate-400 py-4">No items found.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map(
+          (i) => `
+          <tr class="hover:bg-slate-50">
+            <td class="p-2 border text-xs font-mono">${i.sku}</td>
+            <td class="p-2 border font-medium">${i.name}</td>
+            <td class="p-2 border text-right">₹${Number(i.price).toFixed(2)}</td>
+            <td class="p-2 border text-center">
+              <span class="px-2 py-0.5 rounded-full text-xs font-semibold ${
+                i.stock <= 5 ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-700"
+              }">${i.stock}</span>
+            </td>
+            <td class="p-2 border text-center space-x-2">
+              <button onclick="editInventoryItem('${i.id}')" class="text-indigo-600 hover:underline text-xs font-medium">Edit</button>
+              <button onclick="deleteInventoryItem('${i.id}')" class="text-rose-600 hover:underline text-xs font-medium">Delete</button>
+            </td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    // ==================== BILL GENERATION ====================
+    function populateItemSelect() {
+      const sel = document.getElementById("select-item");
+      sel.innerHTML = `<option value="">-- Choose Item --</option>` +
+        inventory
+          .map((i) => `<option value="${i.id}">${i.name} (Stock: ${i.stock}) - ₹${i.price}</option>`)
+          .join("");
+    }
+
+    function onSelectItem() {
+      const id = document.getElementById("select-item").value;
+      const item = inventory.find((i) => i.id === id);
+      if (item) {
+        document.getElementById("cart-price").value = item.price;
+        document.getElementById("stock-hint").textContent = `Available Stock: ${item.stock}`;
+      } else {
+        document.getElementById("cart-price").value = "";
+        document.getElementById("stock-hint").textContent = "";
+      }
+    }
+
+    function addToCart() {
+      const id = document.getElementById("select-item").value;
+      const item = inventory.find((i) => i.id === id);
+      if (!item) return alert("Please select an item from inventory.");
+
+      const price = parseFloat(document.getElementById("cart-price").value);
+      const qty = parseInt(document.getElementById("cart-qty").value);
+
+      if (isNaN(price) || isNaN(qty) || qty < 1) return alert("Enter valid price and quantity.");
+
+      const existing = cart.find((c) => c.id === id);
+      const totalRequested = (existing ? existing.qty : 0) + qty;
+      if (totalRequested > item.stock) {
+        return alert(`Insufficient stock! Only ${item.stock} left in inventory.`);
+      }
+
+      if (existing) {
+        existing.qty += qty;
+        existing.price = price;
+      } else {
+        cart.push({ id: item.id, name: item.name, price, qty });
+      }
+
+      document.getElementById("cart-qty").value = 1;
+      renderCart();
+    }
+
+    function removeFromCart(id) {
+      cart = cart.filter((c) => c.id !== id);
+      renderCart();
+    }
+
+    function clearCart() {
+      cart = [];
+      document.getElementById("cust-name").value = "";
+      document.getElementById("cust-phone").value = "";
+      document.getElementById("bill-discount").value = 0;
+      renderCart();
+    }
+
+    function calculateTotals() {
+      const subtotal = cart.reduce((acc, c) => acc + c.price * c.qty, 0);
+      const discount = Math.max(0, parseFloat(document.getElementById("bill-discount").value) || 0);
+      const taxRate = Math.max(0, parseFloat(document.getElementById("bill-tax").value) || 0);
+      const taxable = Math.max(0, subtotal - discount);
+      const taxAmount = (taxable * taxRate) / 100;
+      const grandTotal = taxable + taxAmount;
+      return { subtotal, discount, taxRate, taxAmount, grandTotal };
+    }
+
+    function renderCart() {
+      const tbody = document.getElementById("cart-tbody");
+      if (cart.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center text-slate-400 py-4">No items added yet.</td></tr>`;
+      } else {
+        tbody.innerHTML = cart
+          .map(
+            (c, idx) => `
+            <tr>
+              <td class="p-2 border">${idx + 1}</td>
+              <td class="p-2 border font-medium">${c.name}</td>
+              <td class="p-2 border text-right">₹${c.price.toFixed(2)}</td>
+              <td class="p-2 border text-center">${c.qty}</td>
+              <td class="p-2 border text-right font-medium">₹${(c.price * c.qty).toFixed(2)}</td>
+              <td class="p-2 border text-center">
+                <button onclick="removeFromCart('${c.id}')" class="text-rose-600 text-xs hover:underline">Remove</button>
+              </td>
+            </tr>`
+          )
+          .join("");
+      }
+
+      const t = calculateTotals();
+      document.getElementById("sum-subtotal").textContent = `₹${t.subtotal.toFixed(2)}`;
+      document.getElementById("sum-discount").textContent = `-₹${t.discount.toFixed(2)}`;
+      document.getElementById("sum-tax-rate").textContent = t.taxRate;
+      document.getElementById("sum-tax").textContent = `₹${t.taxAmount.toFixed(2)}`;
+      document.getElementById("sum-total").textContent = `₹${t.grandTotal.toFixed(2)}`;
+    }
+
+    function generateBill(mode) {
+      if (cart.length === 0) return alert("Please add at least one item to generate a bill.");
+
+      const custName = document.getElementById("cust-name").value.trim() || "Walk-in Customer";
+      const custPhone = document.getElementById("cust-phone").value.trim() || "-";
+      const billDate = document.getElementById("bill-date").value || todayISO();
+      const totals = calculateTotals();
+
+      const billNo = `INV-${String(bills.length + 1).padStart(4, "0")}`;
+
+      const newBill = {
+        billNo,
+        date: billDate,
+        customerName: custName,
+        customerPhone: custPhone,
+        items: JSON.parse(JSON.stringify(cart)),
+        ...totals,
+      };
+
+      // Deduct inventory stock
+      cart.forEach((c) => {
+        const invItem = inventory.find((i) => i.id === c.id);
+        if (invItem) invItem.stock = Math.max(0, invItem.stock - c.qty);
+      });
+
+      bills.unshift(newBill);
+      saveData();
+
+      clearCart();
+      populateItemSelect();
+      openInvoiceModal(newBill);
+
+      if (mode === "pdf") {
+        setTimeout(() => downloadActivePDF(), 300);
+      } else if (mode === "print") {
+        setTimeout(() => window.print(), 300);
+      }
+    }
+
+    // ==================== VIEW BILLS & CUSTOM DATE FILTER ====================
+    function resetDateFilter() {
+      document.getElementById("filter-from").value = "";
+      document.getElementById("filter-to").value = "";
+      document.getElementById("filter-search").value = "";
+      renderBillsHistory();
+    }
+
+    function renderBillsHistory() {
+      const from = document.getElementById("filter-from").value;
+      const to = document.getElementById("filter-to").value;
+      const search = (document.getElementById("filter-search").value || "").toLowerCase();
+
+      const filtered = bills.filter((b) => {
+        if (from && b.date < from) return false;
+        if (to && b.date > to) return false;
+        if (
+          search &&
+          !b.billNo.toLowerCase().includes(search) &&
+          !b.customerName.toLowerCase().includes(search)
+        ) {
+          return false;
+        }
+        return true;
+      });
+
+      const totalSales = filtered.reduce((acc, b) => acc + b.grandTotal, 0);
+      document.getElementById("history-summary").textContent =
+        `Bills: ${filtered.length} | Total: ₹${totalSales.toFixed(2)}`;
+
+      const tbody = document.getElementById("history-tbody");
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center text-slate-400 py-4">No bills found for selected dates.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map(
+          (b) => `
+          <tr class="hover:bg-slate-50">
+            <td class="p-2 border font-mono font-semibold text-indigo-700">${b.billNo}</td>
+            <td class="p-2 border">${b.date}</td>
+            <td class="p-2 border">${b.customerName}</td>
+            <td class="p-2 border text-center">${b.items.length}</td>
+            <td class="p-2 border text-right font-semibold">₹${b.grandTotal.toFixed(2)}</td>
+            <td class="p-2 border text-center space-x-2">
+              <button onclick="viewBillByNo('${b.billNo}')" class="text-indigo-600 hover:underline text-xs font-medium">View / Print / PDF</button>
+              <button onclick="deleteBill('${b.billNo}')" class="text-rose-600 hover:underline text-xs font-medium">Delete</button>
+            </td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    function viewBillByNo(billNo) {
+      const bill = bills.find((b) => b.billNo === billNo);
+      if (bill) openInvoiceModal(bill);
+    }
+
+    function deleteBill(billNo) {
+      if (!confirm(`Delete bill ${billNo}?`)) return;
+      bills = bills.filter((b) => b.billNo !== billNo);
+      saveData();
+      renderBillsHistory();
+    }
+
+    // ==================== A4 INVOICE PREVIEW & PDF ====================
+    function openInvoiceModal(bill) {
+      activeBill = bill;
+      const area = document.getElementById("invoice-print-area");
+
+      area.innerHTML = `
+        <div class="flex justify-between items-start border-b-2 border-indigo-700 pb-4 mb-6">
+          <div>
+            <h1 class="text-2xl font-bold text-indigo-700">${STORE_NAME}</h1>
+            <p class="text-xs text-slate-600 mt-1">${STORE_ADDRESS}</p>
+            <p class="text-xs text-slate-600">Phone: ${STORE_PHONE}</p>
+          </div>
+          <div class="text-right">
+            <h2 class="text-xl font-bold tracking-wider text-slate-800">TAX INVOICE</h2>
+            <p class="text-sm font-semibold mt-1">Bill No: <span class="font-mono">${bill.billNo}</span></p>
+            <p class="text-sm text-slate-600">Date: ${bill.date}</p>
+          </div>
+        </div>
+
+        <div class="mb-6 bg-slate-50 p-3 rounded border">
+          <p class="text-xs uppercase font-bold text-slate-500">Bill To:</p>
+          <p class="text-base font-semibold">${bill.customerName}</p>
+          <p class="text-sm text-slate-600">Phone: ${bill.customerPhone}</p>
+        </div>
+
+        <table class="w-full text-sm border-collapse mb-6">
+          <thead>
+            <tr class="bg-indigo-700 text-white">
+              <th class="p-2 border border-indigo-700 text-left w-10">#</th>
+              <th class="p-2 border border-indigo-700 text-left">Item Description</th>
+              <th class="p-2 border border-indigo-700 text-right w-28">Rate (₹)</th>
+              <th class="p-2 border border-indigo-700 text-center w-20">Qty</th>
+              <th class="p-2 border border-indigo-700 text-right w-32">Amount (₹)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${bill.items
+              .map(
+                (item, i) => `
+                <tr>
+                  <td class="p-2 border">${i + 1}</td>
+                  <td class="p-2 border font-medium">${item.name}</td>
+                  <td class="p-2 border text-right">${Number(item.price).toFixed(2)}</td>
+                  <td class="p-2 border text-center">${item.qty}</td>
+                  <td class="p-2 border text-right font-medium">${(item.price * item.qty).toFixed(2)}</td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+
+        <div class="flex justify-end mb-12">
+          <div class="w-72 space-y-2 text-sm">
+            <div class="flex justify-between">
+              <span class="text-slate-600">Subtotal:</span>
+              <span>₹${bill.subtotal.toFixed(2)}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-600">Discount:</span>
+              <span>-₹${bill.discount.toFixed(2)}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-600">GST / Tax (${bill.taxRate}%):</span>
+              <span>₹${bill.taxAmount.toFixed(2)}</span>
+            </div>
+            <div class="flex justify-between text-base font-bold border-t-2 border-indigo-700 pt-2 text-indigo-700">
+              <span>Grand Total:</span>
+              <span>₹${bill.grandTotal.toFixed(2)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-between items-end pt-10 border-t text-xs text-slate-600">
+          <div>
+            <p class="font-semibold text-slate-700">Thank you for your business!</p>
+            <p>This is a computer-generated invoice.</p>
+          </div>
+          <div class="text-center">
+            <div class="w-40 border-b border-slate-400 mb-1 h-8"></div>
+            <p class="font-semibold">Authorized Signatory</p>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("invoice-modal").classList.remove("hidden");
+    }
+
+    function closeInvoiceModal() {
+      document.getElementById("invoice-modal").classList.add("hidden");
+    }
+
+    function downloadActivePDF() {
+      if (!activeBill) return;
+      const element = document.getElementById("invoice-print-area");
+      const opt = {
+        margin: 8,
+        filename: `${activeBill.billNo}_${activeBill.date}.pdf`,
+        image: { type: "jpeg", quality: 0.98 },
+        html2canvas: { scale: 2 },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+      };
+      html2pdf().set(opt).from(element).save();
+    }
+  </script>
+</body>
+</html>
